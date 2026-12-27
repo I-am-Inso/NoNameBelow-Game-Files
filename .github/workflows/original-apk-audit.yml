@@ -224,7 +224,7 @@ jobs:
           PATCHER="$PATCH_REPO/patch_full_minimap.py"
           TESTS="$PATCH_REPO/test_patch_full_minimap.py"
           VALIDATOR="$PATCH_REPO/validate_gdscript_patch.py"
-          PATCH_REV="e0e0313dc36ef73fa24ccee99fa1de0f30b7ac96"
+          PATCH_REV="51876c1508bd3c94f693d04ccc9451b3f080da37"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/patch_full_minimap.py" -o "$PATCHER"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/test_patch_full_minimap.py" -o "$TESTS"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/validate_gdscript_patch.py" -o "$VALIDATOR"
