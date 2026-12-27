@@ -1,0 +1,190 @@
+name: Export patched APK in downloadable chunks
+
+on:
+  workflow_run:
+    workflows: ["Original APK audit (draft release)"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  export:
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Download successful APK build artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: original-apk-audit
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          path: ${{ runner.temp }}/audit-artifact
+
+      - name: Split APK into 100 MB parts and create checksums
+        id: split
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="$(find "${RUNNER_TEMP}/audit-artifact" -type f -name 'split_assetPackInstallTime-minimap-unsigned.apk' -print -quit)"
+          test -n "$APK"
+          mkdir -p "$RUNNER_TEMP/apk-chunks"
+          split -b 100000000 -d -a 3 "$APK" "$RUNNER_TEMP/apk-chunks/part-"
+          COUNT="$(find "$RUNNER_TEMP/apk-chunks" -maxdepth 1 -type f -name 'part-*' | wc -l)"
+          test "$COUNT" -eq 17
+          {
+            echo "SOURCE_RUN_ID=${{ github.event.workflow_run.id }}"
+            echo "APK_FILE=split_assetPackInstallTime-minimap-unsigned.apk"
+            echo "APK_SIZE=$(wc -c < "$APK")"
+            echo "APK_SHA256=$(sha256sum "$APK" | cut -d ' ' -f1)"
+            echo "PART_COUNT=$COUNT"
+            echo "PART_SIZE_BYTES=100000000 except final part"
+            sha256sum "$RUNNER_TEMP"/apk-chunks/part-*
+          } | tee "$RUNNER_TEMP/apk-chunks/manifest.txt"
+
+      - name: Upload chunk manifest
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-manifest
+          path: ${{ runner.temp }}/apk-chunks/manifest.txt
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 000
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-000
+          path: ${{ runner.temp }}/apk-chunks/part-000
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 001
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-001
+          path: ${{ runner.temp }}/apk-chunks/part-001
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 002
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-002
+          path: ${{ runner.temp }}/apk-chunks/part-002
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 003
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-003
+          path: ${{ runner.temp }}/apk-chunks/part-003
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 004
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-004
+          path: ${{ runner.temp }}/apk-chunks/part-004
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 005
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-005
+          path: ${{ runner.temp }}/apk-chunks/part-005
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 006
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-006
+          path: ${{ runner.temp }}/apk-chunks/part-006
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 007
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-007
+          path: ${{ runner.temp }}/apk-chunks/part-007
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 008
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-008
+          path: ${{ runner.temp }}/apk-chunks/part-008
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 009
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-009
+          path: ${{ runner.temp }}/apk-chunks/part-009
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 010
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-010
+          path: ${{ runner.temp }}/apk-chunks/part-010
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 011
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-011
+          path: ${{ runner.temp }}/apk-chunks/part-011
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 012
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-012
+          path: ${{ runner.temp }}/apk-chunks/part-012
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 013
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-013
+          path: ${{ runner.temp }}/apk-chunks/part-013
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 014
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-014
+          path: ${{ runner.temp }}/apk-chunks/part-014
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 015
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-015
+          path: ${{ runner.temp }}/apk-chunks/part-015
+          compression-level: 0
+          retention-days: 7
+
+      - name: Upload APK part 016
+        uses: actions/upload-artifact@v4
+        with:
+          name: nnb-minimap-apk-part-016
+          path: ${{ runner.temp }}/apk-chunks/part-016
+          compression-level: 0
+          retention-days: 7
