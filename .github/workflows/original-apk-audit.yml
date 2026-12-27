@@ -328,6 +328,33 @@ jobs:
             echo "FULL_PROJECT_PATCH_PARSE=INCONCLUSIVE baseline_errors_or_engine_exit" | tee -a "$RUNNER_TEMP/audit/full-project-check.txt"
           fi
 
+      - name: Inspect sparse PCK membership and GDRETools capabilities
+        id: pck_inspection
+        if: steps.full_project_check.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOOL="$(cat "$RUNNER_TEMP/audit/gdre-tool-path.txt")"
+          RECOVERED="$RUNNER_TEMP/full-recovered-project"
+          "$TOOL" --help > "$RUNNER_TEMP/audit/gdre-help.txt" 2>&1 || true
+          "$TOOL" --version > "$RUNNER_TEMP/audit/gdre-version-final.txt" 2>&1 || true
+          find "$RUNNER_TEMP/extracted/asset-pack" "$RECOVERED" -type f \\( -name '*.pck' -o -name '*.sparsepck' -o -name 'DungeonFloorView.gdc' -o -name 'DungeonFloorView.gd' \\) -printf '%p %s bytes\\n' | sort > "$RUNNER_TEMP/audit/pck-related-files.txt"
+          python3 - "$RUNNER_TEMP/extracted/asset-pack/assets/assets.sparsepck" "$RUNNER_TEMP/audit/sparse-pck-header.txt" <<'PY'
+          import pathlib, sys
+          path = pathlib.Path(sys.argv[1])
+          data = path.read_bytes()
+          lines = [
+              f"PATH={path}",
+              f"SIZE={len(data)}",
+              f"MAGIC={data[:4]!r}",
+              f"HEADER_HEX={data[:128].hex()}",
+              f"TARGET_FILENAME_LITERAL={'DungeonFloorView.gdc'.encode() in data}",
+          ]
+          pathlib.Path(sys.argv[2]).write_text("\\n".join(lines) + "\\n")
+          print("\\n".join(lines))
+          PY
+          echo "PCK_DIAGNOSTICS=COMPLETE"
+          
       - name: Upload audit report and recovered target source
         if: always()
         uses: actions/upload-artifact@v4
