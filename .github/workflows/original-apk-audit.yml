@@ -42,7 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          API="https://api.github.com/repos/$GH_REPO/releases/tags/$RELEASE_TAG"
+          API="https://api.github.com/repos/$GH_REPO/releases/499305446"
           curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API" -o "$RUNNER_TEMP/release.json"
           python3 - "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/original-apks" "$GH_TOKEN" <<'PY'
           import json, pathlib, subprocess, sys
