@@ -73,15 +73,51 @@ This is direct evidence of a launch-time Play-install/licensing dependency in th
 
 The PairIP classes inspected do not show a direct comparison against the APK signing-certificate SHA-256 values. That does not remove Android Package Manager's normal signing-identity requirement for updating an already installed package, and it does not prove that no other component performs integrity checks.
 
+## Installed-device diagnostics (2026-12-27)
+
+Read-only ADB diagnostics were run against the user's existing Play-installed game. No install, uninstall, file modification, or save-data operation was performed.
+
+- Installed package: `com.elsegate.nonamebelow`.
+- Android reports `com.android.vending` as both installer and initiating package.
+- The package is installed as five APKs under one Package Manager directory:
+  - `base.apk`
+  - `split_assetPackInstallTime.apk`
+  - `split_config.arm64_v8a.apk`
+  - `split_config.ru.apk`
+  - `split_config.xxhdpi.apk`
+- The installed Asset Pack is a real file at `/data/app/.../split_assetPackInstallTime.apk`, size 1,629,905,044 bytes.
+- Its mode is `-rw-r--r--`, owner/group `system:system`; the parent directory is owned by `system:system` and is not writable by the ADB shell user.
+- `test -r` confirms the ADB shell can read the installed Asset Pack. This does not grant write access.
+- `/data/user/0/com.elsegate.nonamebelow` and `/data/data/com.elsegate.nonamebelow` return Permission denied.
+- `su` is unavailable; root was not found.
+- `run-as` reports that the game is not debuggable.
+- The user's original game and saves remain installed and untouched.
+
+Interpretation:
+- The Asset Pack is installed as a Package Manager split, not as a loose file in shared storage.
+- The ordinary ADB shell can potentially copy it out for read-only inspection, but cannot replace it in `/data/app`.
+- Shizuku uses the Android shell privilege level for this kind of operation; it does not turn a non-root device into a writable `/data/app` environment.
+- App-private data cannot be inspected through ordinary ADB shell access on this release build.
+
 ## Updated installability decision
 
 - **Do not install the current unsigned modified Asset Pack.** It is only one split and has no valid signature.
 - Re-signing all five splits with a new test key would make their signatures mutually consistent, but it would not make them an update to the Play-installed original. Android will reject the different signer for the same package identity.
 - Installing a re-signed copy beside the original would require a distinct package identity or a separate test environment. The recovered PairIP code has a fixed original package-name constant and checks the Play initiating installer; therefore a side-loaded clone is not a dependable route and is expected to encounter the licensing flow. This has not been tested on-device.
+- Direct replacement of the installed split is not available with the permissions observed on this device.
 - No modified APK has been installed on the user's phone. The original app and its saved data remain untouched.
 
-## Next safe investigation
+## Next decision
 
-Before building a test-signed clone, inspect the actual installed package paths and determine whether the Asset Pack is loaded from the installed split APK or copied into app-private storage. Also check whether the device has root access or whether the app is debuggable. These are read-only checks; they do not uninstall, overwrite, or modify the original game.
+The read-only device checks are complete. Repeating them will not change the result.
+
+The remaining APK-modification routes would require at least one of:
+1. A legitimate signing/build path that preserves the original Play signing identity (the user does not possess the Play private signing key).
+2. A rooted/test device with a separate, carefully prepared environment; this carries device, integrity, and data-loss risks and is not recommended as the next step.
+3. A different authorized distribution/build from the game developer.
+
+A same-device, rootless, side-loaded clone is not a realistic next experiment because the recovered PairIP code explicitly binds the launch checks to the original package identity and Play installation. Do not spend CI time re-signing a clone until a genuinely different launch path is identified.
+
+The productive non-destructive fallback is to keep the official game untouched and implement the intended exploration benefit in the external Android companion/bot: classify the visible minimap, track discovered cells, and navigate toward unexplored regions without changing the game APK. This is a separate implementation path; it does not reproduce the patched full-map display inside the game.
 
 The original source release (ID `499305446`) must remain Draft. Both audit workflows restore it to Draft after downloading the APKs.
