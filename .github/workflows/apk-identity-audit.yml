@@ -1,0 +1,106 @@
+name: APK install identity audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apk-identity-audit.yml'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-identity-audit
+  cancel-in-progress: true
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install manifest parser
+        run: |
+          python -m pip install --disable-pip-version-check androguard==4.1.3
+          mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/identity"
+
+      - name: Temporarily publish source release
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GH_REPO/releases/499305446"
+          curl -fsSL -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API" -d '{"draft":false}' -o "$RUNNER_TEMP/publish.json"
+          python - "$RUNNER_TEMP/publish.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r.get("draft") is False, "Release did not become public"
+          print("SOURCE_RELEASE_TEMPORARILY_PUBLIC=yes")
+          PY
+          echo "published=true" >> "$GITHUB_OUTPUT"
+
+      - name: Download original APK set and verify hashes
+        if: steps.publish.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GH_REPO/releases/499305446"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API" -o "$RUNNER_TEMP/release.json"
+          python - "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/apks" "$GH_TOKEN" <<'PY'
+          import hashlib,json,pathlib,subprocess,sys
+          release,out,token=sys.argv[1:]
+          r=json.load(open(release))
+          expected={
+            "base.apk":"12091bd01215b914322b2548231c16f35faa9b6b7a81571d7ce594c9f32b7606",
+            "split_assetPackInstallTime.apk":"707a9a4930d6552cabc59dbf743911d5c396836661735c93ceae907940aa11eb",
+            "split_config.arm64_v8a.apk":"c2efee951127dc2dbcdae89a29a192174f05cb08cecd80902643fa762305b917",
+            "split_config.ru.apk":"19876b5756c467b594a5fa23a85970db4e003624223717cf8c6f71d73ea7bb24",
+            "split_config.xxhdpi.apk":"9b013364ee18edfc8e2f3143dee79b2a2946cad5938e83d02f2c3c365b90b441"
+          }
+          assets={a["name"]:a for a in r.get("assets",[])}
+          for name,digest in expected.items():
+            a=assets[name]
+            dest=pathlib.Path(out)/name
+            subprocess.run(["curl","-fL","--retry","4","--retry-all-errors","-H",f"Authorization: Bearer {token}","-H","Accept: application/octet-stream","-o",str(dest),a["url"]],check=True)
+            h=hashlib.sha256(dest.read_bytes()).hexdigest()
+            if h!=digest: raise SystemExit(f"SHA256 mismatch: {name} {h}")
+            print(f"ORIGINAL_VERIFIED {name} sha256={h}")
+          PY
+
+      - name: Restore source release to draft
+        if: always() && steps.publish.outputs.published == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GH_REPO/releases/499305446"
+          curl -fsSL -X PATCH -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API" -d '{"draft":true}' -o "$RUNNER_TEMP/restore.json"
+          python - "$RUNNER_TEMP/restore.json" <<'PY'
+          import json,sys
+          r=json.load(open(sys.argv[1]))
+          assert r.get("draft") is True, "Source release was not restored to draft"
+          print("SOURCE_RELEASE_RESTORED_TO_DRAFT=yes")
+          PY
+
+      - name: Decode and compare all five manifests
+        run: |
+          set -euo pipefail
+          python audit/inspect_apk_identity.py "$RUNNER_TEMP/apks" "$RUNNER_TEMP/identity"
+          cat "$RUNNER_TEMP/identity/identity-report.txt"
+
+      - name: Upload identity report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-install-identity-audit
+          path: ${{ runner.temp }}/identity/
+          if-no-files-found: warn
+          retention-days: 14
