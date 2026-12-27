@@ -12,7 +12,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: original-apk-audit
+  group: original-apk-build
   cancel-in-progress: true
 
 jobs:
