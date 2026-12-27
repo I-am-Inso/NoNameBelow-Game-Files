@@ -164,10 +164,6 @@ jobs:
           print(report.read_text())
           PY
           unzip -q "$RUNNER_TEMP/original-apks/split_assetPackInstallTime.apk" -d "$RUNNER_TEMP/extracted/asset-pack"
-          SHADER="$RUNNER_TEMP/extracted/asset-pack/assets/shaders/dungeon_minimap.gdshader"
-          test -f "$SHADER"
-          cp "$SHADER" "$RUNNER_TEMP/audit/dungeon_minimap.gdshader"
-          echo "MINIMAP_SHADER_RECOVERED $(wc -c < "$SHADER") bytes"
           find "$RUNNER_TEMP/extracted/asset-pack" -type f | wc -l | tee "$RUNNER_TEMP/audit/extracted-file-count.txt"
           find "$RUNNER_TEMP/extracted/asset-pack" -type f \( -name 'DungeonFloorView.gdc' -o -name 'DungeonMinimap.gdc' -o -name 'SecretRoomConcealment.gdc' -o -name 'DungeonFloorGenerator.gdc' -o -name 'assets.sparsepck' -o -name 'project.binary' \) -printf '%p %s bytes\n' | sort | tee "$RUNNER_TEMP/audit/key-files.txt"
 
