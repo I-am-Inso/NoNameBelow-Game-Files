@@ -215,6 +215,26 @@ jobs:
           done
           exit "$failed"
 
+      - name: Apply minimap-only patch to the fresh recovered source
+        if: steps.recovery.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          PATCH_REPO="$RUNNER_TEMP/nnbb-patcher"
+          git clone --depth 1 --branch experiment/minimap-open-on-entry https://github.com/I-am-Inso/nnbb.git "$PATCH_REPO"
+          PATCHER="$PATCH_REPO/research/patches/patch_full_minimap.py"
+          TESTS="$PATCH_REPO/research/patches/test_patch_full_minimap.py"
+          python3 -m py_compile "$PATCHER" "$TESTS"
+          python3 -m unittest discover -s "$PATCH_REPO/research/patches" -p 'test_patch_full_minimap.py' -v
+          SOURCE="$RUNNER_TEMP/audit/decompiled/DungeonFloorView/DungeonFloorView.gd"
+          DEST="$RUNNER_TEMP/audit/patched/DungeonFloorView.gd"
+          mkdir -p "$RUNNER_TEMP/audit/patched"
+          python3 "$PATCHER" "$SOURCE" "$DEST" --diff > "$RUNNER_TEMP/audit/patched/minimap-patch-report.txt"
+          cp "$PATCHER" "$TESTS" "$RUNNER_TEMP/audit/patched/"
+          sha256sum "$SOURCE" "$DEST" | tee "$RUNNER_TEMP/audit/patched/source-hashes.txt"
+          echo "PATCHED_FRESH_SOURCE=yes" | tee "$RUNNER_TEMP/audit/patched/status.txt"
+          echo "APK_BUILD=no" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
+
       - name: Upload audit report and recovered target source
         if: always()
         uses: actions/upload-artifact@v4
