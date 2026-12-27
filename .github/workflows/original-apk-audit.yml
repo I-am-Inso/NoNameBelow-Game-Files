@@ -36,14 +36,12 @@ jobs:
 
       - name: Temporarily publish the source release for asset download
         env:
-          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
           set -euo pipefail
           API="https://api.github.com/repos/$GH_REPO/releases/499305446"
           curl -fsSL -X PATCH \
-            -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "$API" -d '{"draft":false}' -o "$RUNNER_TEMP/publish-release.json"
@@ -238,11 +236,11 @@ jobs:
           echo "PATCHED_FRESH_SOURCE=yes" | tee "$RUNNER_TEMP/audit/patched/status.txt"
           GODOT_DIR="$RUNNER_TEMP/godot45"
           mkdir -p "$GODOT_DIR" "$RUNNER_TEMP/godot-probe"
-          GODOT_ASSET_ID="293572485"
+          GODOT_ASSET_ID="293569504"
           curl -fL --retry 4 --retry-all-errors \
             -H "Accept: application/octet-stream" \
             -H "Authorization: Bearer $GH_TOKEN" \
-            "https://api.github.com/repos/godotengine/godot/releases/assets/$GODOT_ASSET_ID" \
+            "https://api.github.com/repos/godotengine/godot-builds/releases/assets/$GODOT_ASSET_ID" \
             -o "$RUNNER_TEMP/godot45.zip"
           unzip -q "$RUNNER_TEMP/godot45.zip" -d "$GODOT_DIR"
           GODOT_BIN="$(find "$GODOT_DIR" -type f -name 'Godot_v4.5-stable_linux.x86_64' -perm -u+x -print -quit)"
