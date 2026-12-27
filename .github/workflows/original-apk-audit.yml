@@ -157,7 +157,7 @@ jobs:
                   names = z.namelist()
                   lines += [f"APK {apk.name} bytes={apk.stat().st_size} entries={len(names)}"]
                   for n in names:
-                      if n in ("AndroidManifest.xml", "assets.sparsepck", "project.binary") or n.endswith("/DungeonFloorView.gdc"):
+                      if n in ("AndroidManifest.xml", "assets.sparsepck", "project.binary") or n.endswith("/DungeonFloorView.gdc") or n.endswith("/DungeonMinimap.gdc") or n.endswith("/SecretRoomConcealment.gdc"):
                           info = z.getinfo(n)
                           lines.append(f"  {n} size={info.file_size} compressed={info.compress_size}")
           report.write_text("\n".join(lines) + "\n")
@@ -165,7 +165,7 @@ jobs:
           PY
           unzip -q "$RUNNER_TEMP/original-apks/split_assetPackInstallTime.apk" -d "$RUNNER_TEMP/extracted/asset-pack"
           find "$RUNNER_TEMP/extracted/asset-pack" -type f | wc -l | tee "$RUNNER_TEMP/audit/extracted-file-count.txt"
-          find "$RUNNER_TEMP/extracted/asset-pack" -type f \( -name 'DungeonFloorView.gdc' -o -name 'DungeonMinimap.gdc' -o -name 'DungeonFloorGenerator.gdc' -o -name 'assets.sparsepck' -o -name 'project.binary' \) -printf '%p %s bytes\n' | sort | tee "$RUNNER_TEMP/audit/key-files.txt"
+          find "$RUNNER_TEMP/extracted/asset-pack" -type f \( -name 'DungeonFloorView.gdc' -o -name 'DungeonMinimap.gdc' -o -name 'SecretRoomConcealment.gdc' -o -name 'DungeonFloorGenerator.gdc' -o -name 'assets.sparsepck' -o -name 'project.binary' \) -printf '%p %s bytes\n' | sort | tee "$RUNNER_TEMP/audit/key-files.txt"
 
       - name: Download GDRETools and inspect bytecode support
         shell: bash
@@ -181,23 +181,35 @@ jobs:
           "$TOOL" --version 2>&1 | tee "$RUNNER_TEMP/audit/gdre-version.txt" || true
           "$TOOL" --list-bytecode-versions 2>&1 | tee "$RUNNER_TEMP/audit/bytecode-versions.txt" || true
 
-      - name: Attempt isolated recovery of DungeonFloorView
+      - name: Recover minimap and secret-concealment source files
         id: recovery
         continue-on-error: true
         shell: bash
         run: |
           set -uo pipefail
           TOOL="$(cat "$RUNNER_TEMP/audit/gdre-tool-path.txt")"
-          TARGET="$RUNNER_TEMP/extracted/asset-pack/assets/scenes/DungeonFloorView.gdc"
-          test -f "$TARGET"
-          OUT="$RUNNER_TEMP/audit/decompiled"
-          mkdir -p "$OUT"
-          "$TOOL" --headless --decompile="$TARGET" --bytecode=4.5.0 --output="$OUT" > "$RUNNER_TEMP/audit/decompile.log" 2>&1
-          status=$?
-          cat "$RUNNER_TEMP/audit/decompile.log"
-          echo "decompile_exit=$status"
-          find "$OUT" -type f -printf '%p %s bytes\n' | sort
-          exit "$status"
+          BASE="$RUNNER_TEMP/extracted/asset-pack/assets/scenes"
+          ROOT_OUT="$RUNNER_TEMP/audit/decompiled"
+          mkdir -p "$ROOT_OUT"
+          failed=0
+          for name in DungeonFloorView DungeonMinimap SecretRoomConcealment; do
+            TARGET="$BASE/$name.gdc"
+            OUT="$ROOT_OUT/$name"
+            mkdir -p "$OUT"
+            if [ ! -f "$TARGET" ]; then
+              echo "MISSING_TARGET $TARGET"
+              failed=1
+              continue
+            fi
+            echo "=== DECOMPILE $name ==="
+            "$TOOL" --headless --decompile="$TARGET" --bytecode=4.5.0 --output="$OUT" > "$ROOT_OUT/$name.log" 2>&1
+            status=$?
+            cat "$ROOT_OUT/$name.log"
+            echo "decompile_exit_$name=$status"
+            find "$OUT" -type f -printf '%p %s bytes\\n' | sort
+            if [ "$status" -ne 0 ]; then failed=1; fi
+          done
+          exit "$failed"
 
       - name: Upload audit report and recovered target source
         if: always()
