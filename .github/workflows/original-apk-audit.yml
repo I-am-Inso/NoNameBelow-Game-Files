@@ -243,7 +243,6 @@ jobs:
           curl -fL --retry 4 --retry-all-errors \
             -H "Accept: application/octet-stream" \
             -H "Authorization: Bearer $GH_TOKEN" \
-            -H "Authorization: Bearer $GH_TOKEN" \
             "https://api.github.com/repos/godotengine/godot/releases/assets/$GODOT_ASSET_ID" \
             -o "$RUNNER_TEMP/godot45.zip"
           unzip -q "$RUNNER_TEMP/godot45.zip" -d "$GODOT_DIR"
@@ -302,7 +301,7 @@ jobs:
           BASE_EXIT=$?
           set -e
           grep -E 'Parse Error|SCRIPT ERROR|Failed to load script' "$RUNNER_TEMP/audit/baseline-project-parse.log" > "$RUNNER_TEMP/audit/baseline-project-errors.txt" || true
-          BASE_TARGET_ERRORS="$(grep -F 'DungeonFloorView.gd' "$RUNNER_TEMP/audit/baseline-project-errors.txt" | wc -l)"
+          BASE_TARGET_ERRORS="$( (grep -F 'DungeonFloorView.gd' "$RUNNER_TEMP/audit/baseline-project-errors.txt" || true) | wc -l)"
           PATCHER="$RUNNER_TEMP/nnbb-patcher/patch_full_minimap.py"
           python3 "$PATCHER" "$TARGET" "$RUNNER_TEMP/audit/patched/full-project-DungeonFloorView.gd"
           cp "$RUNNER_TEMP/audit/patched/full-project-DungeonFloorView.gd" "$TARGET"
@@ -311,7 +310,7 @@ jobs:
           PATCH_EXIT=$?
           set -e
           grep -E 'Parse Error|SCRIPT ERROR|Failed to load script' "$RUNNER_TEMP/audit/patched-project-parse.log" > "$RUNNER_TEMP/audit/patched-project-errors.txt" || true
-          PATCH_TARGET_ERRORS="$(grep -F 'DungeonFloorView.gd' "$RUNNER_TEMP/audit/patched-project-errors.txt" | wc -l)"
+          PATCH_TARGET_ERRORS="$( (grep -F 'DungeonFloorView.gd' "$RUNNER_TEMP/audit/patched-project-errors.txt" || true) | wc -l)"
           {
             echo "FULL_PROJECT_RECOVERY=SUCCESS"
             echo "BASELINE_GODOT_EXIT=$BASE_EXIT"
