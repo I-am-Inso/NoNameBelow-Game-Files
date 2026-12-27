@@ -134,8 +134,13 @@ jobs:
           JADX="$(find "$RUNNER_TEMP/jadx" -type f -path '*/bin/jadx' -print -quit)"
           test -n "$JADX"
           chmod +x "$JADX"
+          set +e
           "$JADX" --show-bad-code -d "$RUNNER_TEMP/out/base-decompiled" "$RUNNER_TEMP/apks/base.apk" \
             > "$RUNNER_TEMP/out/jadx.log" 2>&1
+          JADX_EXIT=$?
+          set -e
+          echo "JADX_EXIT=$JADX_EXIT" | tee "$RUNNER_TEMP/out/jadx-status.txt"
+          test -d "$RUNNER_TEMP/out/base-decompiled/sources/com/pairip"
           grep -RniE 'pairip|licensecheck|CHECK_LICENSE|IntegrityManager|AppLicensing' \
             "$RUNNER_TEMP/out/base-decompiled/sources" \
             > "$RUNNER_TEMP/out/pairip-references.txt" || true
