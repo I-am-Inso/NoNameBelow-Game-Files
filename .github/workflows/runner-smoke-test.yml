@@ -1,0 +1,21 @@
+name: Runner smoke test
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/runner-smoke-test.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  runner-check:
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - name: Confirm GitHub-hosted runner allocation
+        run: |
+          echo "RUNNER_ALLOCATION_OK"
+          echo "OS=$RUNNER_OS"
+          echo "ARCH=$RUNNER_ARCH"
