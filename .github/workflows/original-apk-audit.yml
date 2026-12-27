@@ -1,0 +1,145 @@
+name: Original APK audit (draft release)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: original-apk-audit
+  cancel-in-progress: false
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout workflow
+        uses: actions/checkout@v4
+
+      - name: Prepare tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip jq python3
+          mkdir -p "$RUNNER_TEMP/original-apks" "$RUNNER_TEMP/extracted" "$RUNNER_TEMP/gdre" "$RUNNER_TEMP/audit"
+
+      - name: Download the five APKs from the private draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: original-google-play-v1.0.0-60
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GH_REPO/releases/tags/$RELEASE_TAG"
+          curl -fsSL -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" "$API" -o "$RUNNER_TEMP/release.json"
+          python3 - "$RUNNER_TEMP/release.json" "$RUNNER_TEMP/original-apks" "$GH_TOKEN" <<'PY'
+          import json, pathlib, subprocess, sys
+          release_path, out_dir, token = sys.argv[1:]
+          release = json.loads(pathlib.Path(release_path).read_text())
+          if not release.get("draft"):
+              raise SystemExit("Expected the source release to remain a draft.")
+          expected = {
+              "base.apk": (11070588, "12091bd01215b914322b2548231c16f35faa9b6b7a81571d7ce594c9f32b7606"),
+              "split_assetPackInstallTime.apk": (1629905044, "707a9a4930d6552cabc59dbf743911d5c396836661735c93ceae907940aa11eb"),
+              "split_config.arm64_v8a.apk": (71758328, "c2efee951127dc2dbcdae89a29a192174f05cb08cecd80902643fa762305b917"),
+              "split_config.ru.apk": (49561, "19876b5756c467b594a5fa23a85970db4e003624223717cf8c6f71d73ea7bb24"),
+              "split_config.xxhdpi.apk": (113567, "9b013364ee18edfc8e2f3143dee79b2a2946cad5938e83d02f2c3c365b90b441"),
+          }
+          assets = {a["name"]: a for a in release.get("assets", [])}
+          missing = sorted(set(expected) - set(assets))
+          if missing:
+              raise SystemExit("Missing release assets: " + ", ".join(missing))
+          out = pathlib.Path(out_dir)
+          for name, (size, digest) in expected.items():
+              a = assets[name]
+              if a["state"] != "uploaded" or a["size"] != size:
+                  raise SystemExit(f"Asset metadata mismatch for {name}: state={a['state']} size={a['size']}")
+              dest = out / name
+              subprocess.run([
+                  "curl", "-fL", "--retry", "4", "--retry-all-errors",
+                  "-H", f"Authorization: Bearer {token}",
+                  "-H", "Accept: application/octet-stream",
+                  a["url"], "-o", str(dest)
+              ], check=True)
+              import hashlib
+              h = hashlib.sha256()
+              with dest.open("rb") as f:
+                  for chunk in iter(lambda: f.read(8 * 1024 * 1024), b""):
+                      h.update(chunk)
+              actual = h.hexdigest()
+              if dest.stat().st_size != size or actual != digest:
+                  raise SystemExit(f"SHA256/size mismatch for {name}: {dest.stat().st_size}, {actual}")
+              print(f"VERIFIED {name} {size} bytes sha256={actual}")
+          PY
+
+      - name: Inspect APK manifests and asset-pack layout
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/original-apks" "$RUNNER_TEMP/audit/apk-inventory.txt" <<'PY'
+          import pathlib, zipfile, sys
+          root, report = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          lines = []
+          for apk in sorted(root.glob("*.apk")):
+              with zipfile.ZipFile(apk) as z:
+                  names = z.namelist()
+                  lines += [f"APK {apk.name} bytes={apk.stat().st_size} entries={len(names)}"]
+                  for n in names:
+                      if n in ("AndroidManifest.xml", "assets.sparsepck", "project.binary") or n.endswith("/DungeonFloorView.gdc"):
+                          info = z.getinfo(n)
+                          lines.append(f"  {n} size={info.file_size} compressed={info.compress_size}")
+          report.write_text("\n".join(lines) + "\n")
+          print(report.read_text())
+          PY
+          unzip -q "$RUNNER_TEMP/original-apks/split_assetPackInstallTime.apk" -d "$RUNNER_TEMP/extracted/asset-pack"
+          find "$RUNNER_TEMP/extracted/asset-pack" -type f | wc -l | tee "$RUNNER_TEMP/audit/extracted-file-count.txt"
+          find "$RUNNER_TEMP/extracted/asset-pack" -type f \( -name 'DungeonFloorView.gdc' -o -name 'DungeonMinimap.gdc' -o -name 'DungeonFloorGenerator.gdc' -o -name 'assets.sparsepck' -o -name 'project.binary' \) -printf '%p %s bytes\n' | sort | tee "$RUNNER_TEMP/audit/key-files.txt"
+
+      - name: Download GDRETools and inspect bytecode support
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 --retry-all-errors \
+            "https://github.com/GDRETools/gdsdecomp/releases/download/v2.7.4/GDRE_tools-v2.7.4-linux.zip" \
+            -o "$RUNNER_TEMP/gdre-tools.zip"
+          unzip -q "$RUNNER_TEMP/gdre-tools.zip" -d "$RUNNER_TEMP/gdre"
+          TOOL="$(find "$RUNNER_TEMP/gdre" -type f -iname 'gdre_tools*' -perm -u+x -print -quit)"
+          test -n "$TOOL"
+          echo "$TOOL" > "$RUNNER_TEMP/audit/gdre-tool-path.txt"
+          "$TOOL" --version 2>&1 | tee "$RUNNER_TEMP/audit/gdre-version.txt" || true
+          "$TOOL" --list-bytecode-versions 2>&1 | tee "$RUNNER_TEMP/audit/bytecode-versions.txt" || true
+
+      - name: Attempt isolated recovery of DungeonFloorView
+        id: recovery
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          TOOL="$(cat "$RUNNER_TEMP/audit/gdre-tool-path.txt")"
+          TARGET="$RUNNER_TEMP/extracted/asset-pack/assets/scenes/DungeonFloorView.gdc"
+          test -f "$TARGET"
+          OUT="$RUNNER_TEMP/audit/decompiled"
+          mkdir -p "$OUT"
+          "$TOOL" --headless --decompile="$TARGET" --bytecode=4.5.0 --output="$OUT" > "$RUNNER_TEMP/audit/decompile.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/audit/decompile.log"
+          echo "decompile_exit=$status"
+          find "$OUT" -type f -printf '%p %s bytes\n' | sort
+          exit "$status"
+
+      - name: Upload audit report and recovered target source
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: original-apk-audit
+          path: |
+            ${{ runner.temp }}/audit/
+            ${{ runner.temp }}/apk-inventory.txt
+            ${{ runner.temp }}/extracted-file-count.txt
+            ${{ runner.temp }}/key-files.txt
+          if-no-files-found: warn
+          retention-days: 14
