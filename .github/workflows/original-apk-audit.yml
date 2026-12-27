@@ -31,7 +31,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y unzip jq python3
+          sudo apt-get install -y unzip zip jq python3
           mkdir -p "$RUNNER_TEMP/original-apks" "$RUNNER_TEMP/extracted" "$RUNNER_TEMP/gdre" "$RUNNER_TEMP/audit"
 
       - name: Temporarily publish the source release for asset download
@@ -313,9 +313,14 @@ jobs:
           ZIPALIGN="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -type f -name zipalign -perm -u+x -print 2>/dev/null | sort -V | tail -n 1)"
           test -n "$ZIPALIGN"
           ALIGNED="$RUNNER_TEMP/audit/patched/split_assetPackInstallTime-minimap-aligned-unsigned.apk"
-          "$ZIPALIGN" -f -p 4 "$OUTPUT" "$ALIGNED"
+          "$ZIPALIGN" -f -p 4 "$OUTPUT" "$ALIGNED" > "$RUNNER_TEMP/audit/patched/zipalign-write.log" 2>&1
           "$ZIPALIGN" -c -v 4 "$ALIGNED" > "$RUNNER_TEMP/audit/patched/zipalign-check.log" 2>&1
-          cat "$RUNNER_TEMP/audit/patched/zipalign-check.log"
+          if grep -q "WARNING: header mismatch" "$RUNNER_TEMP/audit/patched/zipalign-write.log" "$RUNNER_TEMP/audit/patched/zipalign-check.log"; then
+            echo "APK_ALIGNMENT=FAILED_HEADER_MISMATCH" | tee "$RUNNER_TEMP/audit/patched/apk-alignment-status.txt"
+            cat "$RUNNER_TEMP/audit/patched/zipalign-write.log"
+            exit 1
+          fi
+          tail -n 5 "$RUNNER_TEMP/audit/patched/zipalign-check.log"
           mv "$ALIGNED" "$OUTPUT"
           echo "APK_ALIGNMENT=PASS" | tee "$RUNNER_TEMP/audit/patched/apk-alignment-status.txt"
           echo "APK_BUILD=PACKAGED_ALIGNED_UNSIGNED" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
