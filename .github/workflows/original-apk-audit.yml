@@ -223,7 +223,7 @@ jobs:
           PATCHER="$PATCH_REPO/patch_full_minimap.py"
           TESTS="$PATCH_REPO/test_patch_full_minimap.py"
           VALIDATOR="$PATCH_REPO/validate_gdscript_patch.py"
-          PATCH_REV="117092bfaf3a1cdeb4aec1589ae58cc345d94e04"
+          PATCH_REV="968335adcd8d3d9673ac9398d631c26d48846727"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/patch_full_minimap.py" -o "$PATCHER"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/test_patch_full_minimap.py" -o "$TESTS"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/validate_gdscript_patch.py" -o "$VALIDATOR"
@@ -233,7 +233,7 @@ jobs:
           DEST="$RUNNER_TEMP/audit/patched/DungeonFloorView.gd"
           mkdir -p "$RUNNER_TEMP/audit/patched"
           python3 "$PATCHER" "$SOURCE" "$DEST" --diff > "$RUNNER_TEMP/audit/patched/minimap-patch-report.txt"
-          cp "$PATCHER" "$TESTS" "$RUNNER_TEMP/audit/patched/"
+          cp "$PATCHER" "$TESTS" "$VALIDATOR" "$RUNNER_TEMP/audit/patched/"
           sha256sum "$SOURCE" "$DEST" | tee "$RUNNER_TEMP/audit/patched/source-hashes.txt"
           echo "PATCHED_FRESH_SOURCE=yes" | tee "$RUNNER_TEMP/audit/patched/status.txt"
           GODOT_DIR="$RUNNER_TEMP/godot45"
@@ -248,6 +248,7 @@ jobs:
           GODOT_BIN="$(find "$GODOT_DIR" -type f -name 'Godot_v4.5-stable_linux.x86_64' -perm -u+x -print -quit)"
           test -n "$GODOT_BIN"
           python3 "$VALIDATOR" "$DEST" "$RUNNER_TEMP/godot-probe/validate.gd"
+          cp "$RUNNER_TEMP/godot-probe/validate.gd" "$RUNNER_TEMP/audit/patched/"
           cat > "$RUNNER_TEMP/godot-probe/project.godot" <<'EOF'
           config_version=5
           [application]
