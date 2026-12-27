@@ -258,7 +258,7 @@ jobs:
           "$GODOT_BIN" --headless --path "$RUNNER_TEMP/godot-probe" --script "$RUNNER_TEMP/godot-probe/validate.gd" > "$RUNNER_TEMP/audit/patched/godot-syntax.log" 2>&1
           cat "$RUNNER_TEMP/audit/patched/godot-syntax.log"
           echo "GODOT_GDSCRIPT_SYNTAX=PASS" | tee "$RUNNER_TEMP/audit/patched/godot-syntax-status.txt"
-          echo "APK_BUILD=no" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
+          echo "APK_BUILD=pending_verified_packaging" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
 
       - name: Compile patched GDScript to original bytecode and verify round-trip
         id: bytecode_compile
@@ -295,6 +295,23 @@ jobs:
           grep -q "_minimap_secret_boundary" "$ROUNDTRIP"
           sha256sum "$GDC" "$ROUNDTRIP" | tee "$RUNNER_TEMP/audit/patched/bytecode-output-hashes.txt"
           echo "PATCHED_GDC_COMPILE=PASS" | tee "$RUNNER_TEMP/audit/patched/bytecode-compile-status.txt"
+
+      - name: Build patched Asset Pack APK and verify untouched entries
+        id: package_apk
+        if: steps.bytecode_compile.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -m py_compile audit/package_minimap_apk.py
+          GDC="$(find "$RUNNER_TEMP/audit/patched/compiled" -type f -name 'DungeonFloorView.gdc' -print -quit)"
+          test -n "$GDC"
+          OUTPUT="$RUNNER_TEMP/audit/patched/split_assetPackInstallTime-minimap-unsigned.apk"
+          python3 audit/package_minimap_apk.py \
+            "$RUNNER_TEMP/original-apks/split_assetPackInstallTime.apk" \
+            "$GDC" \
+            "$OUTPUT" | tee "$RUNNER_TEMP/audit/patched/apk-package-report.txt"
+          echo "APK_BUILD=PACKAGED_UNSIGNED" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
+          sha256sum "$OUTPUT" | tee "$RUNNER_TEMP/audit/patched/asset-pack-apk-sha256.txt"
 
       - name: Recover full Godot project and compare baseline/patched script parsing
         id: full_project_check
