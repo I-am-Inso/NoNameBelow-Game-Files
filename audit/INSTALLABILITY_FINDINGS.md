@@ -121,3 +121,26 @@ A same-device, rootless, side-loaded clone is not a realistic next experiment be
 The productive non-destructive fallback is to keep the official game untouched and implement the intended exploration benefit in the external Android companion/bot: classify the visible minimap, track discovered cells, and navigate toward unexplored regions without changing the game APK. This is a separate implementation path; it does not reproduce the patched full-map display inside the game.
 
 The original source release (ID `499305446`) must remain Draft. Both audit workflows restore it to Draft after downloading the APKs.
+
+
+## Godot Android runtime and external PCK check (2026-12-27)
+
+A focused CI inspection was run against the actual ARM64 Godot shared library extracted into `I-am-Inso/nnbb`:
+
+- Run: https://github.com/I-am-Inso/nnbb/actions/runs/52100395713
+- Artifact: `godot-android-runtime-inspection`
+- Library SHA-256: `b4085c7f15575246530474b1fa4291c70e4a8177173d2d6fc597300208cac282`
+- Runtime identifies itself as `Godot Engine v4.6.3.stable.official`.
+- The library contains the engine's explicit error message that `--main-pack` cannot load a pack from outside the executable because this binary was compiled without path-override support. It names `disable_path_overrides=no` as the build option required to enable that capability.
+- The embedded Android command-line asset `assets/_cl_` contains only XR, fullscreen, and background-color settings; no external main-pack path is configured.
+
+This is stronger than relying on Godot's generic defaults: it confirms the restriction in the actual game runtime binary. An external PCK placed in shared storage or an arbitrary app directory cannot be supplied through `--main-pack` to this build. A PCK embedded in APK assets would still require changing an APK/split, which returns to the signing and Package Manager restrictions already established.
+
+Godot supports runtime loading of additional PCK/ZIP packs through `ProjectSettings.load_resource_pack()`, but the project must explicitly implement a loader for this. Such a loader has not yet been confirmed in this game. The Godot documentation describes this as a project-side feature, not an automatic Android facility: https://docs.godotengine.org/en/stable/tutorials/export/exporting_pcks.html.
+
+Version clarification:
+- The actual Android engine runtime is Godot 4.6.3.
+- The game's PCK/project header also records engine version 4.6.3.
+- GDRETools identifies the compiled GDScript bytecode as 4.5.0-stable / GDSC version 101. These are separate version fields; the bytecode selector used by the patcher remains based on the recovered GDScript bytecode, not the engine runtime version.
+
+Updated conclusion: external `--main-pack` loading is not a viable rootless patch route for this installed game. The only remaining pack-loader possibility would be a project-implemented runtime loader, which must be verified before spending time on another APK or PCK build.
