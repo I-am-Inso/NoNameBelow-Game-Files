@@ -36,6 +36,7 @@ jobs:
 
       - name: Temporarily publish the source release for asset download
         env:
+          GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         shell: bash
         run: |
