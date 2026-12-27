@@ -51,18 +51,37 @@ The focused security audit completed successfully:
 
 The first security-audit attempt failed only because its parser expected an obsolete `apksigner` output format. The parser was corrected; run #2 passed. No APK signature verification failed.
 
-## Installability decision
+## PairIP call-flow inspection (2026-12-27)
 
-Do not sign the patched Asset Pack with a newly generated key and present it as a working installation.
+A focused JADX inspection of the original base APK was added in workflow run #52:
+- Workflow: https://github.com/I-am-Inso/NoNameBelow-Game-Files/actions/runs/52099395347
+- All five source APKs were downloaded and SHA-256 verified against the archived originals.
+- All five original split APKs passed `apksigner verify` and share the same three-certificate signer set.
+- JADX produced the PairIP classes needed for this assessment. It exited with code 1 because six other classes had decompilation errors; this is a partial decompilation, not a clean whole-DEX decompile.
 
-Android will not accept a differently signed APK set as an update to the Play-installed app with the same package ID. Changing the package ID to install a side-by-side clone is also not a reliable solution: the original base manifest and DEX carry Play/PairIP licensing protection, and a renamed or re-signed copy is likely to fail the launch-time licensing/integrity path.
+The PairIP code recovered from the original base APK shows:
 
-This assessment is based on the target APK's own manifest, DEX markers, Google signing certificates, and Google Source Stamp. It is not a claim that the modified build has been tested on-device; no modified APK has been installed.
+1. The manifest selects `com.pairip.application.Application` as the Android Application class.
+2. `Application.attachBaseContext()` calls `LicenseClient.checkLicense(context)` before normal application initialization.
+3. The manifest also registers a PairIP content provider whose `onCreate()` calls the same license-check entry point.
+4. `LicenseClient` has the fixed package-name constant `com.elsegate.nonamebelow`.
+5. On Android 11+ the local installer check calls `PackageManager.getInstallSourceInfo()`; the recovered code is configured to check the initiating package and accepts `com.android.vending`. A sideloaded install does not meet that local condition.
+6. The code then connects to Google's licensing service. The response helper validates an RS256-signed license payload and checks that its package name matches the embedded package name.
+7. If neither a full license check nor the local check has succeeded, an error path opens PairIP's license activity and schedules application shutdown.
 
-## Safe next step
+This is direct evidence of a launch-time Play-install/licensing dependency in this APK, not merely a generic inference from the presence of PairIP strings.
 
-The viable next path is to obtain a developer-provided test/debug build that is explicitly prepared for sideloading and does not receive the Play PairIP wrapper, or for the developer to integrate the minimap change into a test/release build themselves.
+The PairIP classes inspected do not show a direct comparison against the APK signing-certificate SHA-256 values. That does not remove Android Package Manager's normal signing-identity requirement for updating an already installed package, and it does not prove that no other component performs integrity checks.
 
-Once such a build is available, package and sign its complete split set with the developer-approved test identity, validate it, and install it alongside the original. Do not uninstall or overwrite the user's Play installation, and do not attempt to remove or bypass PairIP in the Play-signed APK.
+## Updated installability decision
 
-The original source release (ID `499305446`) was restored to Draft after both audits. Its five original APK assets were not changed.
+- **Do not install the current unsigned modified Asset Pack.** It is only one split and has no valid signature.
+- Re-signing all five splits with a new test key would make their signatures mutually consistent, but it would not make them an update to the Play-installed original. Android will reject the different signer for the same package identity.
+- Installing a re-signed copy beside the original would require a distinct package identity or a separate test environment. The recovered PairIP code has a fixed original package-name constant and checks the Play initiating installer; therefore a side-loaded clone is not a dependable route and is expected to encounter the licensing flow. This has not been tested on-device.
+- No modified APK has been installed on the user's phone. The original app and its saved data remain untouched.
+
+## Next safe investigation
+
+Before building a test-signed clone, inspect the actual installed package paths and determine whether the Asset Pack is loaded from the installed split APK or copied into app-private storage. Also check whether the device has root access or whether the app is debuggable. These are read-only checks; they do not uninstall, overwrite, or modify the original game.
+
+The original source release (ID `499305446`) must remain Draft. Both audit workflows restore it to Draft after downloading the APKs.
