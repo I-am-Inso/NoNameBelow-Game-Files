@@ -67,11 +67,15 @@ jobs:
               if a["state"] != "uploaded" or a["size"] != size:
                   raise SystemExit(f"Asset metadata mismatch for {name}: state={a['state']} size={a['size']}")
               dest = out / name
+              download_url = a.get("browser_download_url") or a["url"]
+              print(f"Downloading {name} from release asset id={a['id']} via browser_download_url")
               subprocess.run([
                   "curl", "-fL", "--retry", "4", "--retry-all-errors",
                   "-H", f"Authorization: Bearer {token}",
                   "-H", "Accept: application/octet-stream",
-                  a["url"], "-o", str(dest)
+                  "--output", str(dest),
+                  "--write-out", "\\nHTTP_STATUS=%{http_code} FINAL_URL=%{url_effective}\\n",
+                  download_url
               ], check=True)
               import hashlib
               h = hashlib.sha256()
