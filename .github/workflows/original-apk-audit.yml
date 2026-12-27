@@ -214,6 +214,8 @@ jobs:
       - name: Apply minimap-only patch to the fresh recovered source
         if: steps.recovery.outcome == 'success'
         shell: bash
+        env:
+          GH_TOKEN: \${{ github.token }}
         run: |
           set -euo pipefail
           PATCH_REPO="$RUNNER_TEMP/nnbb-patcher"
@@ -236,7 +238,12 @@ jobs:
           echo "PATCHED_FRESH_SOURCE=yes" | tee "$RUNNER_TEMP/audit/patched/status.txt"
           GODOT_DIR="$RUNNER_TEMP/godot45"
           mkdir -p "$GODOT_DIR" "$RUNNER_TEMP/godot-probe"
-          curl -fL --retry 4 --retry-all-errors "https://github.com/godotengine/godot/releases/download/4.5-stable/Godot_v4.5-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot45.zip"
+          GODOT_ASSET_ID="293572485"
+          curl -fL --retry 4 --retry-all-errors \
+            -H "Accept: application/octet-stream" \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            "https://api.github.com/repos/godotengine/godot/releases/assets/$GODOT_ASSET_ID" \
+            -o "$RUNNER_TEMP/godot45.zip"
           unzip -q "$RUNNER_TEMP/godot45.zip" -d "$GODOT_DIR"
           GODOT_BIN="$(find "$GODOT_DIR" -type f -name 'Godot_v4.5-stable_linux.x86_64' -perm -u+x -print -quit)"
           test -n "$GODOT_BIN"
