@@ -1,0 +1,154 @@
+name: APK clone feasibility and PairIP call-flow audit
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apk-clone-feasibility.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Prepare tools
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip zip jq python3
+          mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/out" "$RUNNER_TEMP/jadx"
+
+      - name: Download and verify source split set, restoring Draft release in all cases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GAME_FILES_READ_TOKEN: ${{ secrets.GAME_FILES_READ_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$GH_REPO" "$GH_TOKEN" "$GAME_FILES_READ_TOKEN" "$RUNNER_TEMP/apks" "$RUNNER_TEMP/out/source-download.txt" <<'PY'
+          import hashlib, json, pathlib, sys, urllib.request, urllib.error
+          repo, write_token, read_token, out_dir, report_path = sys.argv[1:]
+          if not write_token or not read_token:
+              raise SystemExit("Required GitHub token is missing")
+          api = f"https://api.github.com/repos/{repo}/releases/499305446"
+          def request(url, token, method="GET", body=None, accept="application/vnd.github+json"):
+              req = urllib.request.Request(url, data=body, method=method, headers={
+                  "Authorization": f"Bearer {token}", "Accept": accept,
+                  "X-GitHub-Api-Version": "2022-11-28"})
+              return urllib.request.urlopen(req)
+          release = None
+          lines = []
+          try:
+              with request(api, write_token) as r: release=json.load(r)
+              if release.get("draft"):
+                  with request(api, write_token, "PATCH", b'{"draft":false}') as r: release=json.load(r)
+              if release.get("draft") is not False:
+                  raise SystemExit("Could not temporarily expose draft assets")
+              expected = {
+                "base.apk": (11070588, "12091bd01215b914322b2548231c16f35faa9b6b7a81571d7ce594c9f32b7606"),
+                "split_assetPackInstallTime.apk": (1629905044, "707a9a4930d6552cabc59dbf743911d5c396836661735c93ceae907940aa11eb"),
+                "split_config.arm64_v8a.apk": (71758328, "c2efee951127dc2dbcdae89a29a192174f05cb08cecd80902643fa762305b917"),
+                "split_config.ru.apk": (49561, "19876b5756c467b594a5fa23a85970db4e003624223717cf8c6f71d73ea7bb24"),
+                "split_config.xxhdpi.apk": (113567, "9b013364ee18edfc8e2f3143dee79b2a2946cad5938e83d02f2c3c365b90b441"),
+              }
+              assets={a["name"]:a for a in release.get("assets",[])}
+              pathlib.Path(out_dir).mkdir(parents=True,exist_ok=True)
+              for name,(size,digest) in expected.items():
+                  a=assets.get(name)
+                  if not a or a.get("state")!="uploaded" or a.get("size")!=size:
+                      raise SystemExit(f"Release asset metadata mismatch: {name}")
+                  req=urllib.request.Request(a["url"],headers={
+                    "Authorization":f"Bearer {read_token}",
+                    "Accept":"application/octet-stream",
+                    "X-GitHub-Api-Version":"2022-11-28"})
+                  dest=pathlib.Path(out_dir)/name
+                  with urllib.request.urlopen(req) as r,dest.open("wb") as f:
+                      while True:
+                          b=r.read(8*1024*1024)
+                          if not b: break
+                          f.write(b)
+                  h=hashlib.sha256(dest.read_bytes()).hexdigest()
+                  if dest.stat().st_size!=size or h!=digest:
+                      raise SystemExit(f"Hash/size mismatch: {name}")
+                  lines.append(f"VERIFIED {name} bytes={size} sha256={h}")
+          finally:
+              if release is not None and release.get("draft") is False:
+                  with request(api, write_token, "PATCH", b'{"draft":true}') as r:
+                      restored=json.load(r)
+                  if restored.get("draft") is not True:
+                      raise SystemExit("FAILED_TO_RESTORE_SOURCE_RELEASE_DRAFT")
+                  lines.append("SOURCE_RELEASE_RESTORED_TO_DRAFT=yes")
+              pathlib.Path(report_path).write_text("\\n".join(lines)+"\\n")
+          print("\\n".join(lines))
+          PY
+
+      - name: Verify five original signatures and matching split manifests
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner -perm -u+x | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          for apk in "$RUNNER_TEMP"/apks/*.apk; do
+            name="$(basename "$apk" .apk)"
+            "$APKSIGNER" verify --verbose --print-certs "$apk" > "$RUNNER_TEMP/out/$name-signature.txt" 2>&1
+          done
+          python3 - "$RUNNER_TEMP/apks" "$RUNNER_TEMP/out" <<'PY'
+          import pathlib,re,sys,zipfile
+          apks,out=map(pathlib.Path,sys.argv[1:])
+          names=["base","split_assetPackInstallTime","split_config.arm64_v8a","split_config.ru","split_config.xxhdpi"]
+          signer_sets={}
+          lines=[]
+          for name in names:
+              p=out/f"{name}-signature.txt"
+              txt=p.read_text(errors="replace")
+              certs=[x.rsplit(":",1)[-1].strip().lower() for x in txt.splitlines()
+                     if "certificate SHA-256 digest:" in x and "Source Stamp Signer" not in x]
+              certs=sorted(set(x for x in certs if re.fullmatch(r"[0-9a-f]{64}",x)))
+              if not certs: raise SystemExit(f"NO_SIGNER_CERTS: {name}")
+              signer_sets[name]=certs
+              lines.append(f"{name} signer_certificates={','.join(certs)}")
+              with zipfile.ZipFile(apks/f"{name}.apk") as z:
+                  data=z.read("AndroidManifest.xml")
+                  lines.append(f"{name} manifest_bytes={len(data)}")
+          if len({tuple(v) for v in signer_sets.values()})!=1:
+              raise SystemExit("ORIGINAL_SPLIT_SIGNERS_DO_NOT_MATCH")
+          lines.append("ORIGINAL_SPLIT_SIGNERS_MATCH=YES")
+          (out/"signature-summary.txt").write_text("\\n".join(lines)+"\\n")
+          print("\\n".join(lines))
+          PY
+
+      - name: Decompile base DEX with JADX
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 4 --retry-all-errors \
+            https://github.com/skylot/jadx/releases/download/v1.5.2/jadx-1.5.2.zip \
+            -o "$RUNNER_TEMP/jadx.zip"
+          unzip -q "$RUNNER_TEMP/jadx.zip" -d "$RUNNER_TEMP/jadx"
+          JADX="$(find "$RUNNER_TEMP/jadx" -type f -path '*/bin/jadx' -print -quit)"
+          test -n "$JADX"
+          chmod +x "$JADX"
+          "$JADX" --show-bad-code -d "$RUNNER_TEMP/out/base-decompiled" "$RUNNER_TEMP/apks/base.apk" \
+            > "$RUNNER_TEMP/out/jadx.log" 2>&1
+          grep -RniE 'pairip|licensecheck|CHECK_LICENSE|IntegrityManager|AppLicensing' \
+            "$RUNNER_TEMP/out/base-decompiled/sources" \
+            > "$RUNNER_TEMP/out/pairip-references.txt" || true
+          find "$RUNNER_TEMP/out/base-decompiled/sources" -type f -name '*.java' \
+            | grep -Ei 'pairip|license|application' \
+            > "$RUNNER_TEMP/out/relevant-java-files.txt" || true
+          echo "JADX_DECOMPILE=COMPLETE"
+
+      - name: Upload inspection artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-clone-feasibility-audit
+          path: ${{ runner.temp }}/out/
+          if-no-files-found: warn
+          retention-days: 14
