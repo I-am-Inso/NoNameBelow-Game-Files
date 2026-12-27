@@ -43,6 +43,7 @@ jobs:
           set -euo pipefail
           API="https://api.github.com/repos/$GH_REPO/releases/499305446"
           curl -fsSL -X PATCH \
+            -H "Authorization: Bearer $GH_TOKEN" \
             -H "Accept: application/vnd.github+json" \
             -H "X-GitHub-Api-Version: 2022-11-28" \
             "$API" -d '{"draft":false}' -o "$RUNNER_TEMP/publish-release.json"
