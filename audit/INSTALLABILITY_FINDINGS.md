@@ -163,3 +163,23 @@ Findings:
 This check covers these three likely services plus the 15 previously recovered priority scripts, not all 252 GDC files. The supported conclusion is that **no built-in mod/PCK loader has been found**, not that every script in the game has been exhaustively proven free of one.
 
 The texture override feature is not applicable to the minimap code patch: it cannot replace `DungeonFloorView.gdc`. The external PCK route is blocked by the actual Android runtime build, and the installed split cannot be written with the available ADB permissions. No rootless in-place route is currently supported by the evidence.
+
+
+## Full-project runtime loader scan (2026-12-27)
+
+The final project-side possibility was checked by decompiling every GDScript, not just the previously selected services.
+
+- Workflow: https://github.com/I-am-Inso/nnbb/actions/runs/52100784492
+- Artifact: full-gdc-runtime-loader-scan (ID 17972284265)
+- Total GDC files: 252.
+- Decompilation: 252 successful, 0 failed.
+- Search: no ProjectSettings.load_resource_pack() calls and no other PCK/ZIP runtime loader entry point found in the recovered GDScript.
+
+Other relevant code:
+- AssetResolver.gd supports only texture PNG overrides under user://overrides/textures/{heroes,enemies,items,tiles,ui,props}; it does not override GDC scripts or scenes.
+- ContentService.reload_from_disk() returns false unless OS.is_debug_build() is true.
+- RemoteControl.gd contains a local TCP/WebSocket debug interface, but its _ready() immediately exits when OS.is_debug_build() is false. The environment flag is only checked after that early exit, so it cannot enable the service in the release build.
+
+This exhaustively checks all 252 recovered GDScript files. Combined with the actual Android runtime's no-path-overrides build, the PairIP Play licensing check, the different APK signing identity, and the device's read-only ADB access to /data/app, **there is no supported rootless in-place mechanism identified for injecting our modified DungeonFloorView.gdc into the installed game**.
+
+The patch source and successful unsigned Asset Pack validation are preserved. No modified APK has been installed; the Play-installed game and save data remain untouched.
