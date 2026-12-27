@@ -97,7 +97,8 @@ def main() -> int:
     print(f"OUTPUT_SIZE={dst.stat().st_size}")
     print(f"OUTPUT_SHA256={sha256_file(dst)}")
     print("APK_SIGNATURE=INVALIDATED_AND_V1_SIGNATURE_FILES_REMOVED")
-    print("APK_INSTALLATION=NOT_READY_REQUIRES_ALIGNMENT_AND_RESIGNING")
+    print("APK_ALIGNMENT=DEFERRED_TO_ZIPALIGN_STEP")
+    print("APK_INSTALLATION=NOT_READY_REQUIRES_RESIGNING")
     return 0
 
 if __name__ == "__main__":
