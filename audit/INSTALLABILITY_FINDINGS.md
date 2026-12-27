@@ -144,3 +144,22 @@ Version clarification:
 - GDRETools identifies the compiled GDScript bytecode as 4.5.0-stable / GDSC version 101. These are separate version fields; the bytecode selector used by the patcher remains based on the recovered GDScript bytecode, not the engine runtime version.
 
 Updated conclusion: external `--main-pack` loading is not a viable rootless patch route for this installed game. The only remaining pack-loader possibility would be a project-implemented runtime loader, which must be verified before spending time on another APK or PCK build.
+
+
+## Built-in runtime override check (2026-12-27)
+
+Three additional likely loader/service scripts were recovered from the game with GDRETools in [run 52100588014](https://github.com/I-am-Inso/nnbb/actions/runs/52100588014):
+
+- `AssetResolver.gdc`
+- `BootWarmup.gdc`
+- `ContentService.gdc`
+
+Findings:
+- No `ProjectSettings.load_resource_pack()`, PCK/ZIP loader, or generic script/resource-pack loader was found in these files.
+- `AssetResolver` has a deliberately narrow `user://overrides` mechanism for PNG textures only (heroes, enemies, items, tiles, UI, props). It does not resolve GDScript/GDC or scenes through that override path.
+- `ContentService` reads its content snapshot from a fixed `res://ci/content_snapshot.json` path. Its `reload_from_disk()` method refuses to run unless `OS.is_debug_build()` is true; the installed game is a release/non-debuggable build.
+- `BootWarmup` performs resource preloading, not mod installation.
+
+This check covers these three likely services plus the 15 previously recovered priority scripts, not all 252 GDC files. The supported conclusion is that **no built-in mod/PCK loader has been found**, not that every script in the game has been exhaustively proven free of one.
+
+The texture override feature is not applicable to the minimap code patch: it cannot replace `DungeonFloorView.gdc`. The external PCK route is blocked by the actual Android runtime build, and the installed split cannot be written with the available ADB permissions. No rootless in-place route is currently supported by the evidence.
