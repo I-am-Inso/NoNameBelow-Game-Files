@@ -220,10 +220,12 @@ jobs:
           mkdir -p "$PATCH_REPO"
           PATCHER="$PATCH_REPO/patch_full_minimap.py"
           TESTS="$PATCH_REPO/test_patch_full_minimap.py"
-          PATCH_REV="acfcd1f64142b61c88e1e14643d6ea19994a8f73"
+          VALIDATOR="$PATCH_REPO/validate_gdscript_patch.py"
+          PATCH_REV="117092bfaf3a1cdeb4aec1589ae58cc345d94e04"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/patch_full_minimap.py" -o "$PATCHER"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/test_patch_full_minimap.py" -o "$TESTS"
-          python3 -m py_compile "$PATCHER" "$TESTS"
+          curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/validate_gdscript_patch.py" -o "$VALIDATOR"
+          python3 -m py_compile "$PATCHER" "$TESTS" "$VALIDATOR"
           python3 -m unittest discover -s "$PATCH_REPO" -p 'test_patch_full_minimap.py' -v
           SOURCE="$RUNNER_TEMP/audit/decompiled/DungeonFloorView/DungeonFloorView.gd"
           DEST="$RUNNER_TEMP/audit/patched/DungeonFloorView.gd"
@@ -232,6 +234,21 @@ jobs:
           cp "$PATCHER" "$TESTS" "$RUNNER_TEMP/audit/patched/"
           sha256sum "$SOURCE" "$DEST" | tee "$RUNNER_TEMP/audit/patched/source-hashes.txt"
           echo "PATCHED_FRESH_SOURCE=yes" | tee "$RUNNER_TEMP/audit/patched/status.txt"
+          GODOT_DIR="$RUNNER_TEMP/godot45"
+          mkdir -p "$GODOT_DIR" "$RUNNER_TEMP/godot-probe"
+          curl -fL --retry 4 --retry-all-errors "https://github.com/godotengine/godot/releases/download/4.5-stable/Godot_v4.5-stable_linux.x86_64.zip" -o "$RUNNER_TEMP/godot45.zip"
+          unzip -q "$RUNNER_TEMP/godot45.zip" -d "$GODOT_DIR"
+          GODOT_BIN="$(find "$GODOT_DIR" -type f -name 'Godot_v4.5-stable_linux.x86_64' -perm -u+x -print -quit)"
+          test -n "$GODOT_BIN"
+          python3 "$VALIDATOR" "$DEST" "$RUNNER_TEMP/godot-probe/validate.gd"
+          cat > "$RUNNER_TEMP/godot-probe/project.godot" <<'EOF'
+          config_version=5
+          [application]
+          config/name="MinimapPatchSyntaxProbe"
+          EOF
+          "$GODOT_BIN" --headless --path "$RUNNER_TEMP/godot-probe" --script "$RUNNER_TEMP/godot-probe/validate.gd" > "$RUNNER_TEMP/audit/patched/godot-syntax.log" 2>&1
+          cat "$RUNNER_TEMP/audit/patched/godot-syntax.log"
+          echo "GODOT_GDSCRIPT_SYNTAX=PASS" | tee "$RUNNER_TEMP/audit/patched/godot-syntax-status.txt"
           echo "APK_BUILD=no" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
 
       - name: Upload audit report and recovered target source
