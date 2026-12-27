@@ -224,7 +224,7 @@ jobs:
           PATCHER="$PATCH_REPO/patch_full_minimap.py"
           TESTS="$PATCH_REPO/test_patch_full_minimap.py"
           VALIDATOR="$PATCH_REPO/validate_gdscript_patch.py"
-          PATCH_REV="968335adcd8d3d9673ac9398d631c26d48846727"
+          PATCH_REV="e0e0313dc36ef73fa24ccee99fa1de0f30b7ac96"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/patch_full_minimap.py" -o "$PATCHER"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/test_patch_full_minimap.py" -o "$TESTS"
           curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/validate_gdscript_patch.py" -o "$VALIDATOR"
@@ -259,6 +259,42 @@ jobs:
           cat "$RUNNER_TEMP/audit/patched/godot-syntax.log"
           echo "GODOT_GDSCRIPT_SYNTAX=PASS" | tee "$RUNNER_TEMP/audit/patched/godot-syntax-status.txt"
           echo "APK_BUILD=no" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
+
+      - name: Compile patched GDScript to original bytecode and verify round-trip
+        id: bytecode_compile
+        if: steps.patch_validation.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          TOOL="$(cat "$RUNNER_TEMP/audit/gdre-tool-path.txt")"
+          "$TOOL" --headless --list-bytecode-versions > "$RUNNER_TEMP/audit/bytecode-versions-headless.txt" 2>&1
+          OUT="$RUNNER_TEMP/audit/patched/compiled"
+          mkdir -p "$OUT"
+          set +e
+          "$TOOL" --headless --compile="$RUNNER_TEMP/audit/patched/DungeonFloorView.gd" --bytecode=ebc36a7 --output="$OUT" > "$RUNNER_TEMP/audit/patched/bytecode-compile.log" 2>&1
+          COMPILE_EXIT=$?
+          set -e
+          cat "$RUNNER_TEMP/audit/patched/bytecode-compile.log"
+          if [ "$COMPILE_EXIT" -ne 0 ]; then
+            echo "PATCHED_GDC_COMPILE=FAILED exit=$COMPILE_EXIT" | tee "$RUNNER_TEMP/audit/patched/bytecode-compile-status.txt"
+            exit "$COMPILE_EXIT"
+          fi
+          GDC="$(find "$OUT" -type f -name "DungeonFloorView.gdc" -print -quit)"
+          if [ -z "$GDC" ]; then
+            echo "PATCHED_GDC_COMPILE=NO_OUTPUT" | tee "$RUNNER_TEMP/audit/patched/bytecode-compile-status.txt"
+            exit 1
+          fi
+          mkdir -p "$OUT/roundtrip"
+          "$TOOL" --headless --decompile="$GDC" --bytecode=ebc36a7 --output="$OUT/roundtrip" > "$RUNNER_TEMP/audit/patched/bytecode-roundtrip.log" 2>&1
+          cat "$RUNNER_TEMP/audit/patched/bytecode-roundtrip.log"
+          ROUNDTRIP="$(find "$OUT/roundtrip" -type f -name "DungeonFloorView.gd" -print -quit)"
+          test -n "$ROUNDTRIP"
+          grep -q "func get_minimap_snapshot()" "$ROUNDTRIP"
+          grep -q "_opening_floor and x < fog_width" "$ROUNDTRIP"
+          grep -q "_minimap_secret_boundary" "$ROUNDTRIP"
+          sha256sum "$GDC" "$ROUNDTRIP" | tee "$RUNNER_TEMP/audit/patched/bytecode-output-hashes.txt"
+          echo "PATCHED_GDC_COMPILE=PASS" | tee "$RUNNER_TEMP/audit/patched/bytecode-compile-status.txt"
 
       - name: Recover full Godot project and compare baseline/patched script parsing
         id: full_project_check
