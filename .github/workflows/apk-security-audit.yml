@@ -1,0 +1,188 @@
+name: Original APK signing and PairIP audit
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/apk-security-audit.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  security-audit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Prepare tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y unzip python3 binutils
+          mkdir -p "$RUNNER_TEMP/apks" "$RUNNER_TEMP/security"
+
+      - name: Temporarily publish source release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GH_REPO/releases/499305446"
+          curl -fsSL -X PATCH \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$API" -d '{"draft":false}' -o "$RUNNER_TEMP/publish.json"
+          python3 - "$RUNNER_TEMP/publish.json" <<'PY'
+          import json, sys
+          release = json.load(open(sys.argv[1]))
+          if release.get("draft") is not False:
+              raise SystemExit("Could not temporarily publish source release")
+          print("SOURCE_RELEASE_TEMPORARILY_PUBLIC=yes")
+          PY
+
+      - name: Download and hash-check all original APKs
+        env:
+          GAME_FILES_READ_TOKEN: ${{ secrets.GAME_FILES_READ_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - "$GH_REPO" "$GAME_FILES_READ_TOKEN" "$RUNNER_TEMP/apks" <<'PY'
+          import hashlib, json, pathlib, sys, urllib.request
+          repo, token, folder = sys.argv[1:]
+          if not token:
+              raise SystemExit("GAME_FILES_READ_TOKEN secret is missing")
+          out = pathlib.Path(folder)
+          api = f"https://api.github.com/repos/{repo}/releases/499305446"
+          req = urllib.request.Request(api, headers={
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/vnd.github+json",
+              "X-GitHub-Api-Version": "2022-11-28",
+          })
+          with urllib.request.urlopen(req) as response:
+              release = json.load(response)
+          if release.get("draft"):
+              raise SystemExit("Source release unexpectedly remains draft")
+          expected = {
+              "base.apk": (11070588, "12091bd01215b914322b2548231c16f35faa9b6b7a81571d7ce594c9f32b7606"),
+              "split_assetPackInstallTime.apk": (1629905044, "707a9a4930d6552cabc59dbf743911d5c396836661735c93ceae907940aa11eb"),
+              "split_config.arm64_v8a.apk": (71758328, "c2efee951127dc2dbcdae89a29a192174f05cb08cecd80902643fa762305b917"),
+              "split_config.ru.apk": (49561, "19876b5756c467b594a5fa23a85970db4e003624223717cf8c6f71d73ea7bb24"),
+              "split_config.xxhdpi.apk": (113567, "9b013364ee18edfc8e2f3143dee79b2a2946cad5938e83d02f2c3c365b90b441"),
+          }
+          assets = {asset["name"]: asset for asset in release.get("assets", [])}
+          for name, (size, digest) in expected.items():
+              asset = assets.get(name)
+              if not asset or asset.get("state") != "uploaded" or asset.get("size") != size:
+                  raise SystemExit(f"Release asset metadata mismatch: {name}")
+              dest = out / name
+              req = urllib.request.Request(asset["url"], headers={
+                  "Authorization": f"Bearer {token}",
+                  "Accept": "application/octet-stream",
+                  "X-GitHub-Api-Version": "2022-11-28",
+              })
+              with urllib.request.urlopen(req) as response, dest.open("wb") as target:
+                  while True:
+                      chunk = response.read(8 * 1024 * 1024)
+                      if not chunk:
+                          break
+                      target.write(chunk)
+              h = hashlib.sha256()
+              with dest.open("rb") as source:
+                  for chunk in iter(lambda: source.read(8 * 1024 * 1024), b""):
+                      h.update(chunk)
+              actual = h.hexdigest()
+              if dest.stat().st_size != size or actual != digest:
+                  raise SystemExit(f"Original APK hash mismatch: {name}")
+              print(f"VERIFIED_SOURCE_APK {name} bytes={size} sha256={actual}")
+          PY
+
+      - name: Restore source release to draft
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$GH_REPO/releases/499305446"
+          curl -fsSL -X PATCH \
+            -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "$API" -d '{"draft":true}' -o "$RUNNER_TEMP/restore.json"
+          python3 - "$RUNNER_TEMP/restore.json" <<'PY'
+          import json, sys
+          release = json.load(open(sys.argv[1]))
+          if release.get("draft") is not True:
+              raise SystemExit("Source release was not restored to draft")
+          print("SOURCE_RELEASE_RESTORED_TO_DRAFT=yes")
+          PY
+
+      - name: Verify original APK signatures and inspect PairIP markers
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          APKSIGNER="$(find "$SDK/build-tools" -type f -name apksigner -perm -u+x -print 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          for APK in "$RUNNER_TEMP"/apks/*.apk; do
+            NAME="$(basename "$APK" .apk)"
+            "$APKSIGNER" verify --verbose --print-certs "$APK" > "$RUNNER_TEMP/security/$NAME-signature.txt" 2>&1
+            grep -E 'Signer #|certificate DN|certificate SHA-256|Source Stamp|Verified using' \
+              "$RUNNER_TEMP/security/$NAME-signature.txt" || true
+          done
+          python3 - "$RUNNER_TEMP/apks" "$RUNNER_TEMP/security" <<'PY'
+          import pathlib, re, sys, zipfile
+          apk_dir, out_dir = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2])
+          names = ["base", "split_assetPackInstallTime", "split_config.arm64_v8a",
+                   "split_config.ru", "split_config.xxhdpi"]
+          signer_sets, report = {}, []
+          for name in names:
+              signature = (out_dir / f"{name}-signature.txt").read_text(errors="replace")
+              signers = re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]+)", signature)
+              stamps = re.findall(r"Source Stamp Signer certificate SHA-256 digest:\s*([0-9a-fA-F]+)", signature)
+              signer_sets[name] = sorted(set(x.lower() for x in signers))
+              report.append(f"{name}: signer_sha256={','.join(signer_sets[name]) or 'MISSING'}")
+              report.append(f"{name}: source_stamp_sha256={','.join(x.lower() for x in stamps) or 'NONE'}")
+              if not signers:
+                  raise SystemExit(f"No signer digest found for {name}")
+          unique = {tuple(v) for v in signer_sets.values()}
+          report.append(f"ALL_FIVE_SIGNED_BY_SAME_CERTIFICATE={'YES' if len(unique)==1 else 'NO'}")
+          if len(unique) != 1:
+              raise SystemExit("Original split APK signer certificates do not match")
+          with zipfile.ZipFile(apk_dir / "base.apk") as z:
+              dex_names = sorted(n for n in z.namelist() if re.fullmatch(r"classes\d*\.dex", n))
+              hits = {}
+              for dex in dex_names:
+                  data = z.read(dex).lower()
+                  hits[dex] = {"pairip": data.count(b"pairip"),
+                               "licensecheck": data.count(b"licensecheck"),
+                               "signaturecheck": data.count(b"signaturecheck")}
+              meta = sorted(n for n in z.namelist() if n.startswith("META-INF/") and
+                            any(x in n.upper() for x in ("BNDLTOOL", "STAMP", "RSA", "SF")))
+              report.extend([f"BASE_DEX_FILES={','.join(dex_names)}",
+                             f"PAIRIP_DEX_HITS={hits}",
+                             f"PLAY_SIGNING_METADATA_ENTRIES={','.join(meta) or 'NONE'}"])
+          with zipfile.ZipFile(apk_dir / "split_config.arm64_v8a.apk") as z:
+              native = sorted(n for n in z.namelist() if n.endswith(".so"))
+              pairip_native = [n for n in native if "pairip" in n.lower()]
+              report.extend([f"ARM64_NATIVE_LIBRARIES={','.join(native)}",
+                             f"PAIRIP_NATIVE_LIBRARIES={','.join(pairip_native) or 'NONE'}"])
+          result = "\n".join(report) + "\n"
+          (out_dir / "pairip-and-signing-assessment.txt").write_text(result)
+          print(result)
+          PY
+
+      - name: Upload small signing and protection report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: apk-security-audit
+          path: ${{ runner.temp }}/security/
+          if-no-files-found: warn
+          retention-days: 14
