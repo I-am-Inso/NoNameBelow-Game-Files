@@ -36,7 +36,7 @@ jobs:
 
       - name: Download the five APKs from the private draft release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.GAME_FILES_READ_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: original-google-play-v1.0.0-60
         shell: bash
@@ -67,15 +67,15 @@ jobs:
               if a["state"] != "uploaded" or a["size"] != size:
                   raise SystemExit(f"Asset metadata mismatch for {name}: state={a['state']} size={a['size']}")
               dest = out / name
-              download_url = a.get("browser_download_url") or a["url"]
-              print(f"Downloading {name} from release asset id={a['id']} via browser_download_url")
+              print(f"Downloading {name} from authenticated Release asset API id={a['id']}")
               subprocess.run([
                   "curl", "-fL", "--retry", "4", "--retry-all-errors",
                   "-H", f"Authorization: Bearer {token}",
                   "-H", "Accept: application/octet-stream",
+                  "-H", "X-GitHub-Api-Version: 2022-11-28",
                   "--output", str(dest),
                   "--write-out", "\\nHTTP_STATUS=%{http_code} FINAL_URL=%{url_effective}\\n",
-                  download_url
+                  a["url"]
               ], check=True)
               import hashlib
               h = hashlib.sha256()
