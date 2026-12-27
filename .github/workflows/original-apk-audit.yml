@@ -338,7 +338,7 @@ jobs:
           RECOVERED="$RUNNER_TEMP/full-recovered-project"
           "$TOOL" --help > "$RUNNER_TEMP/audit/gdre-help.txt" 2>&1 || true
           "$TOOL" --version > "$RUNNER_TEMP/audit/gdre-version-final.txt" 2>&1 || true
-          find "$RUNNER_TEMP/extracted/asset-pack" "$RECOVERED" -type f \\( -name '*.pck' -o -name '*.sparsepck' -o -name 'DungeonFloorView.gdc' -o -name 'DungeonFloorView.gd' \\) -printf '%p %s bytes\\n' | sort > "$RUNNER_TEMP/audit/pck-related-files.txt"
+          find "$RUNNER_TEMP/extracted/asset-pack" "$RECOVERED" -type f \( -name '*.pck' -o -name '*.sparsepck' -o -name 'DungeonFloorView.gdc' -o -name 'DungeonFloorView.gd' \) -printf '%p %s bytes\n' | sort > "$RUNNER_TEMP/audit/pck-related-files.txt"
           python3 - "$RUNNER_TEMP/extracted/asset-pack/assets/assets.sparsepck" "$RUNNER_TEMP/audit/sparse-pck-header.txt" <<'PY'
           import pathlib, sys
           path = pathlib.Path(sys.argv[1])
@@ -350,8 +350,8 @@ jobs:
               f"HEADER_HEX={data[:128].hex()}",
               f"TARGET_FILENAME_LITERAL={'DungeonFloorView.gdc'.encode() in data}",
           ]
-          pathlib.Path(sys.argv[2]).write_text("\\n".join(lines) + "\\n")
-          print("\\n".join(lines))
+          pathlib.Path(sys.argv[2]).write_text("\n".join(lines) + "\n")
+          print("\n".join(lines))
           PY
           echo "PCK_DIAGNOSTICS=COMPLETE"
           
