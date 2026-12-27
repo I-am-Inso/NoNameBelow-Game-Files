@@ -217,11 +217,14 @@ jobs:
         run: |
           set -euo pipefail
           PATCH_REPO="$RUNNER_TEMP/nnbb-patcher"
-          git clone --depth 1 --branch experiment/minimap-open-on-entry https://github.com/I-am-Inso/nnbb.git "$PATCH_REPO"
-          PATCHER="$PATCH_REPO/research/patches/patch_full_minimap.py"
-          TESTS="$PATCH_REPO/research/patches/test_patch_full_minimap.py"
+          mkdir -p "$PATCH_REPO"
+          PATCHER="$PATCH_REPO/patch_full_minimap.py"
+          TESTS="$PATCH_REPO/test_patch_full_minimap.py"
+          PATCH_REV="acfcd1f64142b61c88e1e14643d6ea19994a8f73"
+          curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/patch_full_minimap.py" -o "$PATCHER"
+          curl -fsSL "https://raw.githubusercontent.com/I-am-Inso/nnbb/$PATCH_REV/research/patches/test_patch_full_minimap.py" -o "$TESTS"
           python3 -m py_compile "$PATCHER" "$TESTS"
-          python3 -m unittest discover -s "$PATCH_REPO/research/patches" -p 'test_patch_full_minimap.py' -v
+          python3 -m unittest discover -s "$PATCH_REPO" -p 'test_patch_full_minimap.py' -v
           SOURCE="$RUNNER_TEMP/audit/decompiled/DungeonFloorView/DungeonFloorView.gd"
           DEST="$RUNNER_TEMP/audit/patched/DungeonFloorView.gd"
           mkdir -p "$RUNNER_TEMP/audit/patched"
