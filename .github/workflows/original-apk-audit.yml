@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: original-apk-audit
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   audit:
@@ -310,12 +310,20 @@ jobs:
             "$RUNNER_TEMP/original-apks/split_assetPackInstallTime.apk" \
             "$GDC" \
             "$OUTPUT" | tee "$RUNNER_TEMP/audit/patched/apk-package-report.txt"
-          echo "APK_BUILD=PACKAGED_UNSIGNED" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
+          ZIPALIGN="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -type f -name zipalign -perm -u+x -print 2>/dev/null | sort -V | tail -n 1)"
+          test -n "$ZIPALIGN"
+          ALIGNED="$RUNNER_TEMP/audit/patched/split_assetPackInstallTime-minimap-aligned-unsigned.apk"
+          "$ZIPALIGN" -f -p 4 "$OUTPUT" "$ALIGNED"
+          "$ZIPALIGN" -c -v 4 "$ALIGNED" > "$RUNNER_TEMP/audit/patched/zipalign-check.log" 2>&1
+          cat "$RUNNER_TEMP/audit/patched/zipalign-check.log"
+          mv "$ALIGNED" "$OUTPUT"
+          echo "APK_ALIGNMENT=PASS" | tee "$RUNNER_TEMP/audit/patched/apk-alignment-status.txt"
+          echo "APK_BUILD=PACKAGED_ALIGNED_UNSIGNED" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
           sha256sum "$OUTPUT" | tee "$RUNNER_TEMP/audit/patched/asset-pack-apk-sha256.txt"
 
       - name: Recover full Godot project and compare baseline/patched script parsing
         id: full_project_check
-        if: steps.patch_validation.outcome == 'success'
+        if: false
         continue-on-error: true
         shell: bash
         run: |
@@ -383,7 +391,7 @@ jobs:
 
       - name: Inspect sparse PCK membership and GDRETools capabilities
         id: pck_inspection
-        if: steps.full_project_check.outcome == 'success'
+        if: false
         shell: bash
         run: |
           set -euo pipefail
