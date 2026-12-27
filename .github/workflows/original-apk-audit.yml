@@ -211,6 +211,7 @@ jobs:
           exit "$failed"
 
       - name: Apply minimap-only patch to the fresh recovered source
+        id: patch_validation
         if: steps.recovery.outcome == 'success'
         shell: bash
         env:
@@ -258,6 +259,74 @@ jobs:
           cat "$RUNNER_TEMP/audit/patched/godot-syntax.log"
           echo "GODOT_GDSCRIPT_SYNTAX=PASS" | tee "$RUNNER_TEMP/audit/patched/godot-syntax-status.txt"
           echo "APK_BUILD=no" | tee -a "$RUNNER_TEMP/audit/patched/status.txt"
+
+      - name: Recover full Godot project and compare baseline/patched script parsing
+        id: full_project_check
+        if: steps.patch_validation.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -uo pipefail
+          TOOL="$(cat "$RUNNER_TEMP/audit/gdre-tool-path.txt")"
+          RECOVERED="$RUNNER_TEMP/full-recovered-project"
+          mkdir -p "$RECOVERED"
+          echo "Starting full GDRETools recovery from the original asset-pack APK."
+          "$TOOL" --headless "--recover=$RUNNER_TEMP/original-apks/split_assetPackInstallTime.apk" "--output=$RECOVERED" > "$RUNNER_TEMP/audit/full-recovery.log" 2>&1
+          RECOVER_EXIT=$?
+          if [ "$RECOVER_EXIT" -ne 0 ]; then
+            echo "FULL_PROJECT_RECOVERY=FAILED exit=$RECOVER_EXIT" | tee "$RUNNER_TEMP/audit/full-project-check.txt"
+            tail -n 100 "$RUNNER_TEMP/audit/full-recovery.log"
+            exit "$RECOVER_EXIT"
+          fi
+          PROJECT_FILE="$(find "$RECOVERED" -type f -name project.godot -print -quit)"
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "FULL_PROJECT_RECOVERY=NO_PROJECT_FILE" | tee "$RUNNER_TEMP/audit/full-project-check.txt"
+            find "$RECOVERED" -maxdepth 3 -type f | head -n 80
+            exit 1
+          fi
+          PROJECT_DIR="$(dirname "$PROJECT_FILE")"
+          TARGET="$(find "$PROJECT_DIR" -type f -name DungeonFloorView.gd -print -quit)"
+          if [ -z "$TARGET" ]; then
+            echo "FULL_PROJECT_RECOVERY=NO_DUNGEON_FLOOR_VIEW_SOURCE" | tee "$RUNNER_TEMP/audit/full-project-check.txt"
+            exit 1
+          fi
+          cp "$TARGET" "$RUNNER_TEMP/audit/full-project-original-DungeonFloorView.gd"
+          GODOT_BIN="$(find "$RUNNER_TEMP/godot45" -type f -name 'Godot_v4.5-stable_linux.x86_64' -perm -u+x -print -quit)"
+          if [ -z "$GODOT_BIN" ]; then
+            echo "FULL_PROJECT_CHECK=NO_GODOT_BINARY" | tee "$RUNNER_TEMP/audit/full-project-check.txt"
+            exit 1
+          fi
+          set +e
+          "$GODOT_BIN" --headless --path "$PROJECT_DIR" --editor --quit > "$RUNNER_TEMP/audit/baseline-project-parse.log" 2>&1
+          BASE_EXIT=$?
+          set -e
+          grep -E 'Parse Error|SCRIPT ERROR|Failed to load script' "$RUNNER_TEMP/audit/baseline-project-parse.log" > "$RUNNER_TEMP/audit/baseline-project-errors.txt" || true
+          BASE_TARGET_ERRORS="$(grep -F 'DungeonFloorView.gd' "$RUNNER_TEMP/audit/baseline-project-errors.txt" | wc -l)"
+          PATCHER="$RUNNER_TEMP/nnbb-patcher/patch_full_minimap.py"
+          python3 "$PATCHER" "$TARGET" "$RUNNER_TEMP/audit/patched/full-project-DungeonFloorView.gd"
+          cp "$RUNNER_TEMP/audit/patched/full-project-DungeonFloorView.gd" "$TARGET"
+          set +e
+          "$GODOT_BIN" --headless --path "$PROJECT_DIR" --editor --quit > "$RUNNER_TEMP/audit/patched-project-parse.log" 2>&1
+          PATCH_EXIT=$?
+          set -e
+          grep -E 'Parse Error|SCRIPT ERROR|Failed to load script' "$RUNNER_TEMP/audit/patched-project-parse.log" > "$RUNNER_TEMP/audit/patched-project-errors.txt" || true
+          PATCH_TARGET_ERRORS="$(grep -F 'DungeonFloorView.gd' "$RUNNER_TEMP/audit/patched-project-errors.txt" | wc -l)"
+          {
+            echo "FULL_PROJECT_RECOVERY=SUCCESS"
+            echo "BASELINE_GODOT_EXIT=$BASE_EXIT"
+            echo "PATCHED_GODOT_EXIT=$PATCH_EXIT"
+            echo "BASELINE_DUNGEONFLOOR_ERRORS=$BASE_TARGET_ERRORS"
+            echo "PATCHED_DUNGEONFLOOR_ERRORS=$PATCH_TARGET_ERRORS"
+          } | tee "$RUNNER_TEMP/audit/full-project-check.txt"
+          if [ "$PATCH_TARGET_ERRORS" -gt "$BASE_TARGET_ERRORS" ]; then
+            echo "FULL_PROJECT_PATCH_PARSE=REGRESSION" | tee -a "$RUNNER_TEMP/audit/full-project-check.txt"
+            exit 1
+          fi
+          if [ "$BASE_EXIT" -eq 0 ] && [ "$PATCH_EXIT" -eq 0 ] && [ "$PATCH_TARGET_ERRORS" -eq 0 ]; then
+            echo "FULL_PROJECT_PATCH_PARSE=PASS" | tee -a "$RUNNER_TEMP/audit/full-project-check.txt"
+          else
+            echo "FULL_PROJECT_PATCH_PARSE=INCONCLUSIVE baseline_errors_or_engine_exit" | tee -a "$RUNNER_TEMP/audit/full-project-check.txt"
+          fi
 
       - name: Upload audit report and recovered target source
         if: always()
