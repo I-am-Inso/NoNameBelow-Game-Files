@@ -53,7 +53,7 @@ The first security-audit attempt failed only because its parser expected an obso
 
 ## PairIP call-flow inspection (2026-12-27)
 
-A focused JADX inspection of the original base APK was added in workflow run #52:
+A focused JADX inspection of the original base APK was added in workflow run:
 - Workflow: https://github.com/I-am-Inso/NoNameBelow-Game-Files/actions/runs/52099395347
 - All five source APKs were downloaded and SHA-256 verified against the archived originals.
 - All five original split APKs passed `apksigner verify` and share the same three-certificate signer set.
