@@ -215,7 +215,7 @@ jobs:
         if: steps.recovery.outcome == 'success'
         shell: bash
         env:
-          GH_TOKEN: \${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           PATCH_REPO="$RUNNER_TEMP/nnbb-patcher"
